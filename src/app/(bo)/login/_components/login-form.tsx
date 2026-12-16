@@ -98,8 +98,8 @@ export function LoginForm() {
     let response: Response;
 
     try {
-      response = await fetch("/api/auth/login", {
-        body: JSON.stringify({ password, userId }),
+      response = await fetch("/api/v1/auth/login", {
+        body: JSON.stringify({ password, loginId: userId, autoLogin: new FormData(event.currentTarget).has("autoLogin") }),
         headers: { "Content-Type": "application/json" },
         method: "POST",
       });
@@ -192,6 +192,7 @@ export function LoginForm() {
                     setErrors((current) => ({ ...current, userId: false }));
                   }
                 }}
+                autoComplete="username"
                 placeholder="아이디를 입력하세요"
                 ref={userIdRef}
                 type="text"
@@ -222,6 +223,7 @@ export function LoginForm() {
                     setErrors((current) => ({ ...current, password: false }));
                   }
                 }}
+                autoComplete="current-password"
                 placeholder="비밀번호를 입력하세요"
                 ref={passwordRef}
                 type="password"

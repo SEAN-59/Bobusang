@@ -23,7 +23,9 @@ COPY --from=builder /app/guideline-source ./guideline-source
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
+COPY --from=builder /app/db ./db
+RUN mkdir -p /app/private/uploads && chown nextjs:nodejs /app/private/uploads
 USER nextjs
 EXPOSE 7002
 
-CMD ["node", "server.js"]
+CMD ["sh", "-c", "node db/migrate.mjs && exec node server.js"]

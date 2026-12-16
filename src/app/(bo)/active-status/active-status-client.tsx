@@ -1,96 +1,30 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { dateLabel, ServiceSearch, useApi } from "../_components/api";
+import { useState } from "react";
 
-import {
-  Badge,
-  Card,
-  Icon,
-  Pagination,
-  SearchInputDemo,
-  useToast,
-} from "@/components";
+import { Badge, Card, Icon, Pagination, SearchInputDemo, useToast } from "@/components";
 
 import styles from "../versions/versions.module.css";
 import localStyles from "./active-status.module.css";
 
 type UserStatus = "normal" | "dormant" | "suspended";
 type UserRow = {
-  device: string;
-  lastAccessAt: Date;
-  os: "Android" | "iOS";
+  deviceName: string;
+  lastAccessAt: string;
+  mode: string;
+  os: "android" | "ios";
   status: UserStatus;
-  uuid: string;
-  version: string;
+  userUuid: string;
+  appVersion: string;
 };
 type SortDirection = "asc" | "desc";
-
 const PAGE_SIZE = 8;
 const TABLE_COLUMN_COUNT = 6;
-const DAY_IN_MS = 24 * 60 * 60 * 1000;
-
-const serviceSuggestions = [
-  "Bobusang",
-  "Bobsang",
-  "Bobusang Admin",
-  "Bobusang Partner",
-  "Bundleman",
-  "Wondercart",
-] as const;
-
-const accessOffsets = [
-  0,
-  1,
-  2,
-  3,
-  4,
-  5,
-  6,
-  7,
-  8,
-  10,
-  12,
-  14,
-  15,
-  16,
-  18,
-  20,
-  22,
-  25,
-  28,
-  31,
-  34,
-  37,
-  40,
-  45,
-  50,
-  55,
-  3,
-  9,
-  13,
-  19,
-  1,
-  6,
-  14,
-  27,
-  42,
-];
-
-const devices = [
-  "iPhone 15",
-  "Galaxy S24",
-  "iPhone 14 Pro",
-  "Galaxy Z Flip5",
-  "Pixel 8",
-  "iPad Air",
-] as const;
-
-const versions = ["0.9.8", "1.0.0", "1.0.1", "1.1.0", "1.2.4", "2.0.0"] as const;
-
 const statusMeta: Record<UserStatus, { label: string; variant: "danger" | "success" | "warning" }> = {
-  dormant: { label: "휴면", variant: "warning" },
-  normal: { label: "정상", variant: "success" },
-  suspended: { label: "정지", variant: "danger" },
+  dormant: { label: "비활성", variant: "warning" },
+  normal: { label: "활성", variant: "success" },
+  suspended: { label: "장기 미접속", variant: "danger" },
 };
 
 export function ActiveStatusClient() {
@@ -100,35 +34,21 @@ export function ActiveStatusClient() {
   const [selectedService, setSelectedService] = useState("");
   const [uuidKeyword, setUuidKeyword] = useState("");
   const [windowStart, setWindowStart] = useState(1);
-  const userRows = useMemo(() => buildUserRows(getToday()), []);
-
-  const filteredRows = useMemo(() => {
-    const keyword = uuidKeyword.trim().toLowerCase();
-
-    if (!keyword) return userRows;
-
-    return userRows.filter((row) => row.uuid.toLowerCase().includes(keyword));
-  }, [userRows, uuidKeyword]);
-
-  const sortedRows = useMemo(() => {
-    if (!osSortDirection) return filteredRows;
-
-    return [...filteredRows].sort((a, b) => {
-      const result = a.os.localeCompare(b.os);
-
-      return osSortDirection === "asc" ? result : -result;
-    });
-  }, [filteredRows, osSortDirection]);
-
-  const visibleRows = useMemo(() => (
-    sortedRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-  ), [page, sortedRows]);
-
-  const hasSelectedService = selectedService.length > 0;
-  const totalPages = Math.ceil(sortedRows.length / PAGE_SIZE);
-  const emptyRows = Math.max(PAGE_SIZE - visibleRows.length, 0);
-  const rowStart = sortedRows.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
-  const rowEnd = Math.min(page * PAGE_SIZE, sortedRows.length);
+  const [mode, setMode] = useState("release");
+  const [os, setOs] = useState("");
+  const q = new URLSearchParams({ page: String(page), mode, keyword: uuidKeyword });
+  if (osSortDirection) q.set("sort", "os," + osSortDirection);
+  if (os) q.set("os", os);
+  const { data, loading, error, reload } = useApi<{ users: UserRow[]; totalCount: number }>(
+    selectedService ? "user/" + selectedService + "/list?" + q : null,
+  );
+  const hasSelectedService = !!selectedService;
+  const visibleRows = data?.users ?? [];
+  const count = data?.totalCount ?? 0;
+  const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const emptyRows = count ? PAGE_SIZE - visibleRows.length : 0;
+  const rowStart = count ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const rowEnd = Math.min(page * PAGE_SIZE, count);
 
   const resetPage = () => {
     setPage(1);
@@ -166,33 +86,59 @@ export function ActiveStatusClient() {
       <section className={styles.layout} aria-label="활성 현황 본문">
         <Card className={styles.serviceCard} aria-label="서비스 선택">
           <div className={styles.serviceBody}>
-            <SearchInputDemo
-              inputLabel="서비스 선택"
-              onClear={() => {
-                setSelectedService("");
+            <ServiceSearch
+              onSelect={(s) => {
+                setSelectedService(s?.serviceId ?? "");
                 setUuidKeyword("");
                 setOsSortDirection(null);
                 resetPage();
+                reload();
               }}
-              onSearch={(value) => {
-                setSelectedService(value);
-                setUuidKeyword("");
-                setOsSortDirection(null);
-                resetPage();
-              }}
-              placeholder="서비스명을 입력"
-              searchLabel="조회"
-              suggestions={[...serviceSuggestions]}
             />
           </div>
         </Card>
 
-        <Card className={[styles.listCard, localStyles.listCard, hasSelectedService ? "" : styles.listCardEmpty].join(" ")}>
+        <Card
+          className={[styles.listCard, localStyles.listCard, hasSelectedService ? "" : styles.listCardEmpty].join(
+            " ",
+          )}
+        >
           <div className={styles.sectionHeader}>
             <div className={styles.sectionTitleRow}>
               <h2>유저 목록</h2>
+              {hasSelectedService && (
+                <>
+                  <select
+                    className="input"
+                    style={{ width: "auto" }}
+                    aria-label="배포 환경"
+                    value={mode}
+                    onChange={(e) => {
+                      setMode(e.target.value);
+                      resetPage();
+                    }}
+                  >
+                    <option value="release">Release</option>
+                    <option value="debug">Debug</option>
+                  </select>
+                  <select
+                    className="input"
+                    style={{ width: "auto" }}
+                    aria-label="OS 필터"
+                    value={os}
+                    onChange={(e) => {
+                      setOs(e.target.value);
+                      resetPage();
+                    }}
+                  >
+                    <option value="">전체 OS</option>
+                    <option value="android">Android</option>
+                    <option value="ios">iOS</option>
+                  </select>
+                </>
+              )}
             </div>
-            {hasSelectedService ? <span className={styles.sectionCount}>총 {sortedRows.length}건</span> : null}
+            {hasSelectedService ? <span className={styles.sectionCount}>총 {count}건</span> : null}
           </div>
 
           {hasSelectedService ? (
@@ -206,6 +152,7 @@ export function ActiveStatusClient() {
                   }}
                   onSearch={(value) => {
                     setUuidKeyword(value);
+                    reload();
                     resetPage();
                   }}
                   placeholder="UUID를 입력"
@@ -237,7 +184,9 @@ export function ActiveStatusClient() {
                               size={12}
                             />
                           ) : (
-                            <span className={styles.sortIdleMark} aria-hidden="true">-</span>
+                            <span className={styles.sortIdleMark} aria-hidden="true">
+                              -
+                            </span>
                           )}
                         </button>
                       </th>
@@ -247,33 +196,42 @@ export function ActiveStatusClient() {
                     </tr>
                   </thead>
                   <tbody>
+                    {!count && (
+                      <tr>
+                        <td colSpan={6}>{error ?? (loading ? "조회 중…" : "접속 기록이 없습니다.")}</td>
+                      </tr>
+                    )}
                     {visibleRows.map((row) => {
                       const status = statusMeta[row.status];
 
                       return (
-                        <tr key={row.uuid}>
+                        <tr key={row.os + row.userUuid}>
                           <td>
                             <button
                               className={localStyles.uuidButton}
-                              onClick={() => copyUuid(row.uuid)}
+                              onClick={() => copyUuid(row.userUuid)}
                               title="UUID 복사"
                               type="button"
                             >
-                              {row.uuid}
+                              {row.userUuid}
                             </button>
                           </td>
-                          <td><Badge variant={status.variant}>{status.label}</Badge></td>
+                          <td>
+                            <Badge variant={status.variant}>{status.label}</Badge>
+                          </td>
                           <td>
                             <Icon
                               className={localStyles.osIcon}
-                              name={row.os === "Android" ? "symbolAndroid" : "symbolIOS"}
+                              name={row.os === "android" ? "symbolAndroid" : "symbolIOS"}
                               size={24}
                               title={row.os}
                             />
                           </td>
-                          <td><strong className={styles.versionText}>{row.version}</strong></td>
-                          <td>{row.device}</td>
-                          <td>{formatDate(row.lastAccessAt)}</td>
+                          <td>
+                            <strong className={styles.versionText}>{row.appVersion}</strong>
+                          </td>
+                          <td>{row.deviceName}</td>
+                          <td>{dateLabel(row.lastAccessAt)}</td>
                         </tr>
                       );
                     })}
@@ -293,7 +251,9 @@ export function ActiveStatusClient() {
               </div>
 
               <div className={styles.tableFooter}>
-                <span>{rowStart}-{rowEnd} / {sortedRows.length}건</span>
+                <span>
+                  {rowStart}-{rowEnd} / {count}건
+                </span>
                 <Pagination
                   current={page}
                   onChange={setPage}
@@ -310,55 +270,6 @@ export function ActiveStatusClient() {
       </section>
     </section>
   );
-}
-
-function createUuid(index: number) {
-  const sequence = (index + 1).toString(16).padStart(12, "0");
-  const group = (index * 37 + 4096).toString(16).slice(0, 4).padStart(4, "0");
-
-  return `b0b5${group}-a17e-4c${String(index % 10).padStart(2, "0")}-9d${group.slice(0, 2)}-${sequence}`;
-}
-
-function buildUserRows(referenceDate: Date): UserRow[] {
-  return accessOffsets.map((offset, index) => {
-    const lastAccessAt = subtractDays(referenceDate, offset);
-
-    return {
-      device: devices[index % devices.length],
-      lastAccessAt,
-      os: index % 2 === 0 ? "Android" : "iOS",
-      status: getUserStatus(lastAccessAt, referenceDate),
-      uuid: createUuid(index),
-      version: versions[index % versions.length],
-    };
-  });
-}
-
-function getToday() {
-  const today = new Date();
-
-  return new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
-}
-
-function getUserStatus(lastAccessAt: Date, referenceDate: Date): UserStatus {
-  const daysSinceAccess = Math.floor((referenceDate.getTime() - lastAccessAt.getTime()) / DAY_IN_MS);
-
-  if (daysSinceAccess <= 3) return "normal";
-  if (daysSinceAccess <= 14) return "dormant";
-
-  return "suspended";
-}
-
-function subtractDays(date: Date, days: number) {
-  return new Date(date.getTime() - days * DAY_IN_MS);
-}
-
-function formatDate(date: Date) {
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(date.getUTCDate()).padStart(2, "0");
-
-  return `${year}. ${month}. ${day}`;
 }
 
 async function copyText(value: string) {
