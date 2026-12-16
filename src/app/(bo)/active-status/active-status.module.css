@@ -54,7 +54,8 @@
   font-size: var(--font-size-xs);
   line-height: var(--line-height-normal);
   transition: background var(--transition-base), border-color var(--transition-base), color var(--transition-base);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .uuidButton:hover,
@@ -68,3 +69,6 @@
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
+.listCard :global(.table-fixed) { min-width: 920px; }
+.statusCol { width: 14%; }
+.deviceCol { width: 14%; }

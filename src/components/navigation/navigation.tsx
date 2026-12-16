@@ -218,9 +218,13 @@ export function SidebarNavigation({
             사용방법
           </Link>
           <DropdownDivider />
-          <Link className="dropdown-item danger" href="/login">
+          <button className="dropdown-item danger" type="button" onClick={async () => {
+            const result = await fetch("/api/v1/auth/logout", {method:"POST"}).catch(() => null);
+            if (result?.ok || result?.status === 401) window.location.replace("/login");
+            else window.alert("로그아웃에 실패했습니다. 다시 시도해주세요.");
+          }}>
             로그아웃
-          </Link>
+          </button>
         </Dropdown>
       </div>
     </aside>

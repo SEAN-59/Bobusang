@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { session } from "@/lib/server/auth";
 import type { Metadata } from "next";
 import Image from "next/image";
 
@@ -9,7 +11,8 @@ export const metadata: Metadata = {
   title: "Bobusang 로그인",
 };
 
-export default function LoginPage() {
+export default async function LoginPage() {
+  if (await session()) redirect("/dashboard");
   return (
     <main className={styles.page}>
       <section className={styles.brandPanel} aria-label="Bobusang 소개">
