@@ -19,6 +19,7 @@ const labels = {
   download: "배포 파일 다운로드",
   activation: "서비스 활성화 확인",
   info: "앱 접속 정보 전송",
+  notice: "공지사항 조회",
 };
 
 export function Overview() {

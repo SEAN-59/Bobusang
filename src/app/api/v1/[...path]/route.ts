@@ -2,6 +2,16 @@ import { health, menus, recordCall, report, totals, users } from "@/lib/server/a
 import { login, logout, session } from "@/lib/server/auth";
 import { download, upload } from "@/lib/server/files";
 import { ApiError, check, failure, json } from "@/lib/server/http";
+import { uploadNoticeImage } from "@/lib/server/notice-images";
+import {
+  adminImage,
+  deleteNotice,
+  listNotices,
+  mobileNotices,
+  noticeDetail,
+  saveNotice,
+  toggleNotice,
+} from "@/lib/server/notices";
 import { addVersion, listVersions, mobileVersion, removeVersion } from "@/lib/server/releases";
 import { identify, listServices, saveService, toggleService } from "@/lib/server/services";
 
@@ -25,6 +35,9 @@ async function handle(request: Request, { params }: RouteContext<"/api/v1/[...pa
       serviceId = service.serviceId;
       if (route === "GET app/activation") return json({ isActive: service.isActive });
       check(service.isActive, 403, "비활성화된 서비스입니다.");
+      if (route === "GET app/notice") return mobileNotices(query, service);
+      if (request.method === "GET" && action === "notice" && target === "image" && path.length === 4)
+        return mobileNotices(query, service, path[3]);
       if (route === "GET app/version" || route === "GET app/url")
         return mobileVersion(service, query, action === "url");
       if (route === "POST app/info") return report(request, service);
@@ -55,6 +68,24 @@ async function handle(request: Request, { params }: RouteContext<"/api/v1/[...pa
         return saveService(request, action);
       case "PATCH service/" + action + "/status/edit":
         return toggleService(request, action);
+      case "GET notice/list":
+        return listNotices(query);
+      case "GET notice/preview":
+        return mobileNotices(query);
+      case "POST notice/image":
+        return uploadNoticeImage(request, query.serviceId);
+      case "GET notice/image/" + target:
+        return adminImage(target);
+      case "GET notice/" + action:
+        return noticeDetail(action);
+      case "POST notice/add":
+        return saveNotice(request);
+      case "PATCH notice/edit":
+        return saveNotice(request, true);
+      case "PATCH notice/" + action + "/status/edit":
+        return toggleNotice(request, action);
+      case "DELETE notice/delete":
+        return deleteNotice(request);
       case "GET version/list":
         return listVersions(query);
       case "POST version/" + action + "/add":
@@ -74,7 +105,7 @@ async function handle(request: Request, { params }: RouteContext<"/api/v1/[...pa
     }
   }
   const response = await dispatch().catch(failure);
-  if (!["health", "call"].includes(group)) {
+  if (!["health", "call"].includes(group) && !(action === "notice" && target === "image")) {
     await recordCall(menu, serviceId, response.ok).catch(() => console.error("API count unavailable"));
   }
   return response;

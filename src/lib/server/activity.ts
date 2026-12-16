@@ -71,7 +71,7 @@ export async function users(query: object, serviceId: string) {
     statusRule: { normalDays: 3, dormantDays: 14 },
   });
 }
-export const menus = ["version", "url", "download", "activation", "info"] as const;
+export const menus = ["version", "url", "download", "activation", "info", "notice"] as const;
 export async function recordCall(menu: string, serviceId: string | null, success: boolean) {
   await db.query(
     `INSERT INTO api_counts(day,menu,"serviceId",success)

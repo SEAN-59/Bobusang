@@ -24,6 +24,7 @@ import manageMenu from "@/assets/icons/manage_menu.svg";
 import manageVersion from "@/assets/icons/manage_version.svg";
 import mobileLoupe from "@/assets/icons/mobile_loupe.svg";
 import mobileSetting from "@/assets/icons/mobile_setting.svg";
+import notice from "@/assets/icons/notice.svg";
 import profile from "@/assets/icons/profile.svg";
 import refresh from "@/assets/icons/refresh.svg";
 import search from "@/assets/icons/search.svg";
@@ -61,6 +62,7 @@ const iconSources = {
   manageVersion,
   mobileLoupe,
   mobileSetting,
+  notice,
   profile,
   refresh,
   search,
