@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 
 import { Button, Card } from "@/components";
+import { projectVersion } from "@/lib/project-version";
 
-import packageJson from "../../../../package.json";
 import { BoShell } from "../_components/bo-shell";
 import pageStyles from "../versions/versions.module.css";
 import styles from "./settings.module.css";
@@ -16,7 +16,6 @@ const accountItems = [
   { label: "사용자 이름", value: "Sean" },
   { label: "이메일", value: "sean@bobusang.local" },
 ] as const;
-const projectVersion = `v${packageJson.version.split("-")[0]}`;
 
 export default function SettingsPage() {
   return (
@@ -66,7 +65,7 @@ export default function SettingsPage() {
             </div>
             <div className={styles.infoRow}>
               <dt>프로젝트 버전</dt>
-              <dd>{projectVersion}</dd>
+              <dd>v{projectVersion}</dd>
             </div>
           </dl>
         </Card>

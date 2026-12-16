@@ -20,6 +20,12 @@ test("Admin to mobile: updates, activity, files and access boundaries", async ()
     assert.equal(res.status, status, method + " " + path + " " + (response.message ?? ""));
     return response;
   }
+  const health = await call("health");
+  const spec = await fetch(origin + "/api/openapi").then((res) => res.json());
+  assert.ok(health.version);
+  assert.equal(spec.info.version, health.version);
+  if (process.env.TEST_PROJECT_VERSION) assert.equal(health.version, process.env.TEST_PROJECT_VERSION);
+
   await call("service/list", "GET", undefined, 401);
   const { token } = await call("auth/login", "POST", {
     loginId: process.env.TEST_LOGIN,

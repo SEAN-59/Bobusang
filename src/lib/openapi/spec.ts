@@ -1,3 +1,5 @@
+import { projectVersion } from "../project-version";
+
 const string = { type: "string" };
 const uuid = { type: "string", format: "uuid" };
 const bool = { type: "boolean" };
@@ -190,7 +192,7 @@ export const openApiSpec = {
   openapi: "3.1.0",
   info: {
     title: "Bobusang API",
-    version: "2.0.0",
+    version: projectVersion,
     description:
       "Mobile API는 서비스 API 키로 인증합니다. 상대 다운로드 경로는 서버 기준으로 해석하며, 외부 설치 URL에는 키를 전송하지 않습니다.",
   },
