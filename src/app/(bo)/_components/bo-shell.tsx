@@ -17,7 +17,8 @@ type BoNavKey =
   | "services"
   | "serviceVariables"
   | "settings"
-  | "versions";
+  | "versions"
+  | "notices";
 
 type BoNavItem = {
   href: string;
@@ -42,6 +43,7 @@ const navigationGroups: Array<{
     label: "Apps",
     items: [
       { href: "/versions", icon: "mobileLoupe", key: "versions", label: "버전 관리" },
+      { href: "/notices", icon: "notice", key: "notices", label: "공지사항 관리" },
       { href: "/active-status", icon: "groups", key: "activeStatus", label: "활성 현황" },
     ],
   },

@@ -46,29 +46,33 @@ export function failure(error: unknown) {
   }
   return json({ code: codes[error.status], message: error.message, errors: [] }, error.status);
 }
-export async function body(request: Request) {
-  check(
-    request.headers.get("content-type")?.split(";")[0].trim() === "application/json",
-    400,
-    "JSON 요청이 필요합니다.",
-  );
-  check(Number(request.headers.get("content-length") || 0) <= 65536, 413, "요청이 너무 큽니다.");
+export async function readBytes(request: Request, limit: number) {
+  check(Number(request.headers.get("content-length") || 0) <= limit, 413, "요청이 너무 큽니다.");
   const reader = request.body?.getReader();
-  check(reader, 400, "JSON 요청이 필요합니다.");
+  check(reader, 400, "요청 본문이 필요합니다.");
   const parts: Uint8Array[] = [];
   let bytes = 0;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     bytes += value.byteLength;
-    if (bytes > 65536) {
+    if (bytes > limit) {
       await reader.cancel();
       throw new ApiError(413, "요청이 너무 큽니다.");
     }
     parts.push(value);
   }
+  return Buffer.concat(parts);
+}
+export async function body(request: Request) {
+  check(
+    request.headers.get("content-type")?.split(";")[0].trim() === "application/json",
+    400,
+    "JSON 요청이 필요합니다.",
+  );
+  const data = await readBytes(request, 65536);
   try {
-    return JSON.parse(Buffer.concat(parts).toString("utf8")) as unknown;
+    return JSON.parse(data.toString("utf8")) as unknown;
   } catch {
     throw new ApiError(400, "올바른 JSON이 아닙니다.");
   }

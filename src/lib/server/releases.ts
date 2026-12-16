@@ -29,7 +29,9 @@ export async function addVersion(request: Request, serviceId: string) {
   );
   const result = await transaction(async (c) => {
     // Serialize version checks with inserts and deletions for this service.
-    const service = await c.query('SELECT * FROM services WHERE "serviceId"=$1 FOR UPDATE', [id.parse(serviceId)]);
+    const service = await c.query('SELECT * FROM services WHERE "serviceId"=$1 FOR UPDATE', [
+      id.parse(serviceId),
+    ]);
     check(service.rowCount, 404, "서비스가 없습니다.");
     requirePlatform(service.rows[0], v.platform);
     const scope = [serviceId, v.platform, v.mode];
@@ -128,6 +130,15 @@ export async function listVersions(query: object) {
 }
 export async function mobileVersion(service: Service, query: object, onlyUrl: boolean) {
   const q = z.object({ os: platform, mode, version: onlyUrl ? version.optional() : version }).parse(query);
+  const result = await versionDecision(service, q);
+  check(result, 404, "등록된 버전이 없습니다.");
+  return json(onlyUrl ? result.info : { ...result.info, ...result.policy });
+}
+
+export async function versionDecision(
+  service: Service,
+  q: { os: AppVersion["platform"]; mode: AppVersion["mode"]; version?: string },
+) {
   const bundleId = requirePlatform(service, q.os);
   const { rows } = await db.query<AppVersion>(
     'SELECT DISTINCT ON ("forceUpdate") * FROM app_versions WHERE "serviceId"=$1 AND platform=$2 AND mode=$3 ORDER BY "forceUpdate",' +
@@ -136,7 +147,7 @@ export async function mobileVersion(service: Service, query: object, onlyUrl: bo
     [service.serviceId, q.os, q.mode],
   );
   const latest = rows.sort((a, b) => compareVersion(b.version, a.version))[0];
-  check(latest, 404, "등록된 버전이 없습니다.");
+  if (!latest) return null;
   const forceVersion = rows.find((v) => v.forceUpdate)?.version ?? null;
   const downloadUrl = latest.fileId ? "/api/v1/app/download/" + latest.fileId : null;
   const info = {
@@ -147,19 +158,20 @@ export async function mobileVersion(service: Service, query: object, onlyUrl: bo
     downloadUrl,
     fileId: latest.fileId,
   };
-  if (onlyUrl) return json(info);
-  const current = q.version!;
+  const current = q.version;
   const updateType =
-    forceVersion && compareVersion(current, forceVersion) < 0
+    current && forceVersion && compareVersion(current, forceVersion) < 0
       ? "FORCE"
-      : latest.optionalUpdate && compareVersion(current, latest.version) < 0
+      : current && latest.optionalUpdate && compareVersion(current, latest.version) < 0
         ? "OPTIONAL"
         : "NONE";
-  return json({
-    ...info,
-    forceVersion,
-    updateType,
-    showContent: latest.showContent,
-    updateContent: latest.showContent ? latest.updateContent : "",
-  });
+  return {
+    info,
+    policy: {
+      forceVersion,
+      updateType,
+      showContent: latest.showContent,
+      updateContent: latest.showContent ? latest.updateContent : "",
+    },
+  };
 }
