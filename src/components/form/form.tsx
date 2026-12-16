@@ -273,6 +273,7 @@ export function CustomSelectDemo({
 export function SearchInputDemo({
   inputLabel = "검색어",
   onClear,
+  onInputValue,
   onSearch,
   placeholder = "검색어를 입력하세요",
   searchOnEnter = true,
@@ -280,6 +281,7 @@ export function SearchInputDemo({
   suggestions = [],
 }: {
   inputLabel?: string;
+  onInputValue?: (value: string) => void;
   onClear?: () => void;
   onSearch?: (value: string) => void;
   placeholder?: string;
@@ -298,10 +300,10 @@ export function SearchInputDemo({
   const filteredSuggestions = useMemo(() => {
     const keyword = value.trim().toLowerCase();
 
-    if (keyword.length < 2) return [];
+    if (keyword.length < (onInputValue ? 0 : 2)) return [];
 
     return suggestions.filter((suggestion) => suggestion.toLowerCase().includes(keyword));
-  }, [suggestions, value]);
+  }, [suggestions, value, onInputValue]);
 
   const search = (nextValue = value) => {
     const keyword = nextValue.trim();
@@ -321,6 +323,7 @@ export function SearchInputDemo({
     setSpinning(false);
     requestAnimationFrame(() => setSpinning(true));
     setValue("");
+    onInputValue?.("");
     setActiveSuggestionIndex(-1);
     setSuggestionsOpen(false);
     onClear?.();
@@ -329,6 +332,7 @@ export function SearchInputDemo({
 
   const selectSuggestion = (suggestion: string) => {
     setValue(suggestion);
+    onInputValue?.(suggestion);
     setSuggestionsOpen(false);
     setActiveSuggestionIndex(-1);
   };
@@ -368,6 +372,7 @@ export function SearchInputDemo({
           }, 120)}
           onChange={(event) => {
             setValue(event.target.value);
+            onInputValue?.(event.target.value);
             setSuggestionsOpen(true);
             setActiveSuggestionIndex(-1);
           }}
@@ -413,6 +418,8 @@ export function SearchInputDemo({
             className="input-icon input-icon-right input-icon-btn"
             onClick={() => {
               setValue("");
+              onInputValue?.("");
+              onClear?.();
               setActiveSuggestionIndex(-1);
               setSuggestionsOpen(false);
             }}

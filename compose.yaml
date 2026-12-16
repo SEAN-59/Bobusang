@@ -8,7 +8,10 @@ services:
     env_file:
       - ./app/app.env
     environment:
+      HOSTNAME: "0.0.0.0"
       PORT: "${BOBUSANG_RELEASE_CONTAINER_PORT:?Set BOBUSANG_RELEASE_CONTAINER_PORT in .env}"
+    volumes:
+      - release_files:/app/private/uploads
     ports:
       - "${BOBUSANG_BIND_ADDR:?Set BOBUSANG_BIND_ADDR in .env}:${BOBUSANG_RELEASE_HOST_PORT:?Set BOBUSANG_RELEASE_HOST_PORT in .env}:${BOBUSANG_RELEASE_CONTAINER_PORT:?Set BOBUSANG_RELEASE_CONTAINER_PORT in .env}"
     depends_on:
@@ -34,7 +37,10 @@ services:
     env_file:
       - ./dev_app/app.env
     environment:
+      HOSTNAME: "0.0.0.0"
       PORT: "${BOBUSANG_DEV_CONTAINER_PORT:?Set BOBUSANG_DEV_CONTAINER_PORT in .env}"
+    volumes:
+      - dev_files:/app/private/uploads
     ports:
       - "${BOBUSANG_BIND_ADDR:?Set BOBUSANG_BIND_ADDR in .env}:${BOBUSANG_DEV_HOST_PORT:?Set BOBUSANG_DEV_HOST_PORT in .env}:${BOBUSANG_DEV_CONTAINER_PORT:?Set BOBUSANG_DEV_CONTAINER_PORT in .env}"
     depends_on:
@@ -78,3 +84,7 @@ services:
 networks:
   bobusang:
     name: ${BOBUSANG_NETWORK_NAME:?Set BOBUSANG_NETWORK_NAME in .env}
+
+volumes:
+  release_files:
+  dev_files:

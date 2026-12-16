@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { session } from "@/lib/server/auth";
 import type { ReactNode } from "react";
 
 import { SidebarNavigation } from "@/components";
@@ -59,7 +61,7 @@ const navigationGroups: Array<{
   },
 ];
 
-export function BoShell({
+export async function BoShell({
   active,
   children,
   overlay,
@@ -68,6 +70,9 @@ export function BoShell({
   children: ReactNode;
   overlay?: ReactNode;
 }) {
+  const admin = await session();
+  if (!admin) redirect("/login");
+  const name = admin.account.name!;
   const groups = navigationGroups.map((group) => ({
     ...group,
     items: group.items.map((item) => ({
@@ -86,7 +91,7 @@ export function BoShell({
         brandHref="/dashboard"
         brandImageSrc={bobusangImage.src}
         groups={groups}
-        user={{ initial: "S", name: "Sean", role: "Admin" }}
+        user={{ initial: name[0].toUpperCase(), name, role: "Admin" }}
       />
       <section className={styles.content}>{children}</section>
     </main>

@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { api, dateLabel, ServiceSearch, useApi, useSave } from "../_components/api";
+import { compareVersion, versionPattern, type Service, type AppVersion, type Mode, type OS } from "@/lib/versions";
+import { type FormEvent, useRef, useState } from "react";
 
 import {
   Button,
@@ -12,7 +14,6 @@ import {
   ModalFooter,
   ModalHeader,
   Pagination,
-  SearchInputDemo,
   SelectArrow,
   TextInput,
 } from "@/components";
@@ -25,84 +26,95 @@ type SortState = {
   column: SortColumn;
   direction: SortDirection;
 };
-type VersionRow = {
-  contentVisible: boolean;
-  createdAt: string;
-  file: string;
-  forceUpdate: boolean;
-  platform: "Android" | "iOS";
-  storeDeploy: boolean;
-  updateContent: string;
-  updateUrl: string;
-  updateVisible: boolean;
-  version: string;
-};
-
 const PAGE_SIZE = 6;
 const TABLE_COLUMN_COUNT = 8;
 
-const versionRows: VersionRow[] = Array.from({ length: 40 }, (_, index) => {
-  const platform = index % 2 === 0 ? "Android" : "iOS";
-  const major = Math.floor(index / 9);
-  const minor = Math.floor((index % 9) / 3);
-  const patch = index % 3;
-  const version = `${major}.${minor}.${patch}`;
-  const filePlatform = platform.toLowerCase();
-  const extension = platform === "Android" ? "apk" : "ipa";
-
-  return {
-    contentVisible: index % 4 !== 1,
-    createdAt: `2026. 05. ${String(16 - (index % 12)).padStart(2, "0")}`,
-    file: `bobusang-${filePlatform}-${version}.${extension}`,
-    forceUpdate: index % 7 === 0,
-    platform,
-    storeDeploy: platform === "iOS" || index % 5 === 0,
-    updateContent: `${platform} ${version} 배포 안내입니다. 변경 내용과 배포 경로를 확인합니다.`,
-    updateUrl: `https://download.bobusang.local/${filePlatform}/${version}`,
-    updateVisible: index % 3 !== 0,
-    version,
-  };
-});
-
-const serviceSuggestions = [
-  "Bobusang",
-  "Bobsang",
-  "Bobusang Admin",
-  "Bobusang Partner",
-  "Bundleman",
-  "Wondercart",
-] as const;
-
 export function VersionsClient() {
-  const [hasSelectedService, setHasSelectedService] = useState(false);
+  const [service, setService] = useState<Service | null>(null);
+  const [mode, setMode] = useState<Mode>("release");
+  const [platform, setPlatform] = useState<OS>("android");
+  const [file, setFile] = useState<File | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [page, setPage] = useState(1);
-  const [selectedVersionRow, setSelectedVersionRow] = useState<VersionRow | null>(null);
-  const [sorts, setSorts] = useState<SortState[]>([]);
   const [windowStart, setWindowStart] = useState(1);
+  const [selectedVersionRow, setSelectedVersionRow] = useState<AppVersion | null>(null);
+  const [sorts, setSorts] = useState<SortState[]>([]);
+  const { busy, run, error, clear } = useSave();
+  const hasSelectedService = !!service;
+  const sort = sorts.map((s) => s.column + "," + s.direction).join(";") || "createdAt,desc";
+  const scope = service ? "version/list?serviceId=" + service.serviceId + "&mode=" + mode : null;
+  const {
+    data,
+    loading,
+    error: listError,
+    reload,
+  } = useApi<{ versions: AppVersion[]; totalCount: number }>(
+    scope ? scope + "&page=" + page + "&sort=" + sort : null,
+  );
+  const latest = useApi<{ versions: AppVersion[] }>(
+    scope && isRegisterOpen ? scope + "&size=1&platform=" + platform + "&sort=version,desc" : null,
+  );
+  const current = latest.data?.versions[0]?.version;
+  const visibleRows = data?.versions ?? [];
+  const count = data?.totalCount ?? 0;
+  const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const emptyRows = count ? PAGE_SIZE - visibleRows.length : 0;
+  const rowStart = count ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const rowEnd = Math.min(page * PAGE_SIZE, count);
 
-  const sortedRows = useMemo(() => {
-    if (sorts.length === 0) return versionRows;
-
-    return [...versionRows].sort((a, b) => {
-      for (const sort of sorts) {
-        const result = compareVersionRow(a, b, sort.column);
-
-        if (result !== 0) {
-          return sort.direction === "asc" ? result : -result;
-        }
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!service) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    void run(async () => {
+      const version = String(fields.get("version")).trim();
+      if (!versionPattern.test(version)) throw new Error("버전을 1.2.3 형식으로 입력해주세요.");
+      if (current && compareVersion(version, current) <= 0)
+        throw new Error("현재 최신 버전(" + current + ")보다 높은 버전을 입력해주세요.");
+      const installUrl = String(fields.get("installUrl")).trim() || null;
+      if (!installUrl && (!file || fields.has("storeDeploy")))
+        throw new Error("설치 URL 또는 배포 파일이 필요합니다. 스토어 배포에는 URL이 필요합니다.");
+      const base = "version/" + service.serviceId;
+      let fileId;
+      if (file) {
+        const body = new FormData();
+        body.set("file", file);
+        body.set("platform", platform);
+        const result = await api<{ file: { fileId: string } }>(base + "/file", "POST", body);
+        fileId = result.file.fileId;
       }
-
-      return 0;
-    });
-  }, [sorts]);
-
-  const totalPages = Math.ceil(sortedRows.length / PAGE_SIZE);
-  const visibleRows = sortedRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const emptyRows = Math.max(PAGE_SIZE - visibleRows.length, 0);
-  const rowStart = (page - 1) * PAGE_SIZE + 1;
-  const rowEnd = Math.min(page * PAGE_SIZE, sortedRows.length);
-
+      await api(base + "/add", "POST", {
+        mode,
+        platform,
+        version,
+        installUrl,
+        fileId,
+        forceUpdate: fields.has("forceUpdate"),
+        optionalUpdate: fields.has("optionalUpdate"),
+        showContent: fields.has("showContent"),
+        storeDeploy: fields.has("storeDeploy"),
+        updateContent: fields.get("updateContent"),
+      });
+      form.reset();
+      setFile(null);
+      setIsRegisterOpen(false);
+      resetPage();
+      setSorts([]);
+      reload();
+    }, "앱 버전이 등록되었습니다.");
+  }
+  function remove(v: AppVersion) {
+    if (!window.confirm(v.platform + " " + v.mode + " " + v.version + " 버전을 삭제할까요?")) return;
+    void run(async () => {
+      await api("version/delete", "DELETE", { serviceId: v.serviceId, versionId: v.versionId });
+      setSelectedVersionRow(null);
+      resetPage();
+      reload();
+      latest.reload();
+    }, "버전이 삭제되었습니다.");
+  }
   const resetPage = () => {
     setPage(1);
     setWindowStart(1);
@@ -116,11 +128,9 @@ export function VersionsClient() {
         return [...current, { column, direction: "asc" }];
       }
 
-      return current.map((sort) => (
-        sort.column === column
-          ? { ...sort, direction: sort.direction === "asc" ? "desc" : "asc" }
-          : sort
-      ));
+      return current.map((sort) =>
+        sort.column === column ? { ...sort, direction: sort.direction === "asc" ? "desc" : "asc" } : sort,
+      );
     });
     resetPage();
   };
@@ -138,7 +148,31 @@ export function VersionsClient() {
           <p>앱 업데이트 버전과 배포 파일을 관리합니다.</p>
         </div>
         <div className={styles.summaryActions}>
-          <Button aria-expanded={isRegisterOpen} onClick={() => setIsRegisterOpen(true)}>
+          {service && (
+            <select
+              aria-label="배포 환경"
+              className="input"
+              style={{ width: "auto" }}
+              disabled={busy || isRegisterOpen}
+              value={mode}
+              onChange={(e) => {
+                setMode(e.target.value as Mode);
+                resetPage();
+                clear();
+              }}
+            >
+              <option value="release">Release</option>
+              <option value="debug">Debug</option>
+            </select>
+          )}
+          <Button
+            disabled={!service || busy}
+            aria-expanded={isRegisterOpen}
+            onClick={() => {
+              clear();
+              setIsRegisterOpen(true);
+            }}
+          >
             등록하기
           </Button>
         </div>
@@ -147,103 +181,147 @@ export function VersionsClient() {
       <section className={styles.layout} aria-label="버전 관리 본문">
         <Card className={styles.serviceCard} aria-label="서비스 조회">
           <div className={styles.serviceBody}>
-            <SearchInputDemo
-              inputLabel="서비스 조회"
-              onClear={() => {
-                setHasSelectedService(false);
+            <ServiceSearch
+              onSelect={(s) => {
+                setService(s);
+                setIsRegisterOpen(false);
+                setFile(null);
+                setPlatform(s?.androidBundleId ? "android" : "ios");
                 resetPage();
+                reload();
               }}
-              onSearch={() => {
-                setHasSelectedService(true);
-                resetPage();
-              }}
-              placeholder="서비스명을 입력"
-              searchLabel="조회"
-              suggestions={[...serviceSuggestions]}
             />
           </div>
         </Card>
 
         <section
           aria-hidden={!isRegisterOpen}
-          className={[
-            styles.registerDisclosure,
-            isRegisterOpen ? styles.registerDisclosureOpen : "",
-          ].join(" ")}
+          inert={!isRegisterOpen}
+          className={[styles.registerDisclosure, isRegisterOpen ? styles.registerDisclosureOpen : ""].join(" ")}
         >
           <div className={styles.registerDisclosureInner}>
             <Card className={styles.formCard}>
               <div className={styles.formHeader}>
-                <h2>앱 버전 등록</h2>
+                <h2>
+                  앱 버전 등록 · {service?.name} · {mode === "release" ? "Release" : "Debug"}
+                </h2>
                 <button
                   aria-label="앱 버전 등록 닫기"
                   className={styles.formCloseButton}
-                  onClick={() => setIsRegisterOpen(false)}
+                  disabled={busy}
+                  onClick={() => {
+                    setFile(null);
+                    setIsRegisterOpen(false);
+                  }}
                   type="button"
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
 
-              {hasSelectedService ? (
-                <div className={styles.formStack}>
+              {service && isRegisterOpen ? (
+                <form onSubmit={save} className={styles.formStack}>
                   <div className={styles.formMatrix}>
                     <label className={["form-group", styles.platformField].join(" ")}>
                       <span className="form-label">플랫폼</span>
                       <span className="select-wrap">
-                        <select className="input select-input" defaultValue="android">
-                          <option value="android">Android</option>
-                          <option value="ios">iOS</option>
+                        <select
+                          className="input select-input"
+                          value={platform}
+                          disabled={busy}
+                          onChange={(e) => {
+                            setPlatform(e.target.value as OS);
+                            setFile(null);
+                            if (fileRef.current) fileRef.current.value = "";
+                            clear();
+                          }}
+                        >
+                          {service.androidBundleId && <option value="android">Android</option>}
+                          {service.iosBundleId && <option value="ios">iOS</option>}
                         </select>
                         <SelectArrow />
                       </span>
                     </label>
 
                     <label className={["form-group", styles.versionField].join(" ")}>
-                      <span className="form-label">버전<span className={styles.required}>*</span></span>
-                      <TextInput placeholder="예: 1.4.3" />
+                      <span className="form-label">
+                        버전<span className={styles.required}>*</span>
+                      </span>
+                      <TextInput required name="version" placeholder={current ? "최신 " + current : "예: 1.4.3"} />
                     </label>
 
                     <label className={["form-group", styles.urlField].join(" ")}>
                       <span className="form-label">URL</span>
-                      <TextInput placeholder="https://..." type="url" />
+                      <TextInput name="installUrl" placeholder="https://..." type="url" />
                     </label>
 
                     <div className={styles.optionStack}>
                       <h3 className={styles.optionTitle}>업데이트 옵션</h3>
                       <div className={styles.optionPanel}>
                         <div className={styles.optionBox}>
-                          <Checkbox>강제 업데이트</Checkbox>
+                          <Checkbox name="forceUpdate">강제 업데이트</Checkbox>
                         </div>
                         <div className={styles.optionBox}>
-                          <Checkbox defaultChecked>선택 업데이트</Checkbox>
+                          <Checkbox name="optionalUpdate" defaultChecked>
+                            선택 업데이트
+                          </Checkbox>
                         </div>
                         <div className={styles.optionBox}>
-                          <Checkbox defaultChecked>내용 표시</Checkbox>
+                          <Checkbox name="showContent" defaultChecked>
+                            내용 표시
+                          </Checkbox>
                         </div>
                         <div className={styles.optionBox}>
-                          <Checkbox>스토어 배포</Checkbox>
+                          <Checkbox name="storeDeploy">스토어 배포</Checkbox>
                         </div>
                       </div>
                     </div>
 
                     <label className={["form-group", styles.updateField].join(" ")}>
                       <span className="form-label">업데이트 내용</span>
-                      <textarea className={["input", styles.updateTextarea].join(" ")} placeholder="앱 업데이트 안내에 표시할 내용을 입력하세요." rows={7} />
+                      <textarea
+                        name="updateContent"
+                        maxLength={8000}
+                        className={["input", styles.updateTextarea].join(" ")}
+                        placeholder="앱 업데이트 안내에 표시할 내용을 입력하세요."
+                        rows={7}
+                      />
                     </label>
 
                     <div className={["form-group", styles.fileField].join(" ")}>
                       <span className="form-label">파일 업로드</span>
                       <div className={styles.fileDropBox}>
-                        <span className={styles.fileDropText}>배포 파일 선택</span>
-                        <Button size="md" variant="secondary">파일 선택</Button>
+                        <input
+                          hidden
+                          type="file"
+                          aria-label="배포 파일"
+                          ref={fileRef}
+                          accept={platform === "android" ? ".apk" : ".ipa"}
+                          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                        />
+                        <span className={styles.fileDropText} title={file?.name}>
+                          {file?.name ?? "배포 파일 선택"}
+                        </span>
+                        <Button
+                          size="md"
+                          variant="secondary"
+                          onClick={() => {
+                            if (file && fileRef.current) {
+                              setFile(null);
+                              fileRef.current.value = "";
+                            } else fileRef.current?.click();
+                          }}
+                        >
+                          {file ? "선택 해제" : "파일 선택"}
+                        </Button>
                       </div>
-                      <Button block className={styles.saveButton}>
-                        저장하기
+                      <Button block type="submit" disabled={busy || latest.loading} className={styles.saveButton}>
+                        {busy ? "저장 중…" : "저장하기"}
                       </Button>
                     </div>
                   </div>
-                </div>
+                  {error && <p role="alert">{error}</p>}
+                </form>
               ) : (
                 <p className={styles.formPlaceholder}>위에서 서비스를 조회해주세요.</p>
               )}
@@ -256,7 +334,7 @@ export function VersionsClient() {
             <div className={styles.sectionTitleRow}>
               <h2>앱 버전 목록</h2>
             </div>
-            {hasSelectedService ? <span className={styles.sectionCount}>총 {versionRows.length}건</span> : null}
+            {hasSelectedService ? <span className={styles.sectionCount}>총 {count}건</span> : null}
           </div>
 
           {hasSelectedService ? (
@@ -286,22 +364,37 @@ export function VersionsClient() {
                     </tr>
                   </thead>
                   <tbody>
+                    {!count && (
+                      <tr>
+                        <td colSpan={8}>{listError ?? (loading ? "조회 중…" : "등록된 버전이 없습니다.")}</td>
+                      </tr>
+                    )}
                     {visibleRows.map((row) => (
-                      <tr key={`${row.platform}-${row.version}-${row.createdAt}`}>
+                      <tr key={row.versionId}>
                         <td>
                           <Icon
                             className={styles.platformIcon}
-                            name={row.platform === "Android" ? "symbolAndroid" : "symbolIOS"}
+                            name={row.platform === "android" ? "symbolAndroid" : "symbolIOS"}
                             size={24}
                             title={row.platform}
                           />
                         </td>
-                        <td><strong className={styles.versionText}>{row.version}</strong></td>
-                        <td><UsageMark active={row.forceUpdate} /></td>
-                        <td><UsageMark active={row.updateVisible} /></td>
-                        <td><UsageMark active={row.contentVisible} /></td>
-                        <td><UsageMark active={row.storeDeploy} /></td>
-                        <td>{row.createdAt}</td>
+                        <td>
+                          <strong className={styles.versionText}>{row.version}</strong>
+                        </td>
+                        <td>
+                          <UsageMark active={row.forceUpdate} />
+                        </td>
+                        <td>
+                          <UsageMark active={row.optionalUpdate} />
+                        </td>
+                        <td>
+                          <UsageMark active={row.showContent} />
+                        </td>
+                        <td>
+                          <UsageMark active={row.storeDeploy} />
+                        </td>
+                        <td>{dateLabel(row.createdAt)}</td>
                         <td>
                           <Button
                             aria-label={`${row.platform} ${row.version} 상세 더보기`}
@@ -330,7 +423,9 @@ export function VersionsClient() {
               </div>
 
               <div className={styles.tableFooter}>
-                <span>{rowStart}-{rowEnd} / {sortedRows.length}건</span>
+                <span>
+                  {rowStart}-{rowEnd} / {count}건
+                </span>
                 <Pagination
                   current={page}
                   onChange={setPage}
@@ -358,17 +453,27 @@ export function VersionsClient() {
               <div className={styles.detailMetaGrid}>
                 <div className={styles.detailItem}>
                   <dt>URL</dt>
-                  <dd className={styles.detailValue}>{selectedVersionRow.updateUrl}</dd>
+                  <dd className={styles.detailValue}>{selectedVersionRow.installUrl || "-"}</dd>
                 </div>
                 <div className={styles.detailItem}>
                   <dt>파일 명</dt>
-                  <dd className={styles.detailValue}>{selectedVersionRow.file}</dd>
+                  <dd className={styles.detailValue}>{selectedVersionRow.fileName || "-"}</dd>
                 </div>
               </div>
             </dl>
           ) : null}
         </ModalBody>
         <ModalFooter>
+          {selectedVersionRow && (
+            <Button
+              variant="danger"
+              style={{ marginRight: "auto" }}
+              disabled={busy}
+              onClick={() => remove(selectedVersionRow)}
+            >
+              삭제
+            </Button>
+          )}
           <Button onClick={() => setSelectedVersionRow(null)} variant="secondary">
             닫기
           </Button>
@@ -402,19 +507,13 @@ function SortHeader({
             size={12}
           />
         ) : (
-          <span className={styles.sortIdleMark} aria-hidden="true">-</span>
+          <span className={styles.sortIdleMark} aria-hidden="true">
+            -
+          </span>
         )}
       </button>
     </th>
   );
-}
-
-function compareVersionRow(a: VersionRow, b: VersionRow, column: SortColumn) {
-  if (column === "version") {
-    return compareVersion(a.version, b.version);
-  }
-
-  return a.platform.localeCompare(b.platform);
 }
 
 function UsageMark({ active }: { active: boolean }) {
@@ -423,17 +522,4 @@ function UsageMark({ active }: { active: boolean }) {
       {active ? "O" : "X"}
     </span>
   );
-}
-
-function compareVersion(a: string, b: string) {
-  const aParts = a.split(".").map(Number);
-  const bParts = b.split(".").map(Number);
-  const max = Math.max(aParts.length, bParts.length);
-
-  for (let index = 0; index < max; index += 1) {
-    const diff = (aParts[index] ?? 0) - (bParts[index] ?? 0);
-    if (diff !== 0) return diff;
-  }
-
-  return 0;
 }

@@ -16,6 +16,8 @@ services:
       NEXT_TELEMETRY_DISABLED: "1"
       PORT: "7002"
       HOSTNAME: "0.0.0.0"
+    volumes:
+      - local_files:/app/private/uploads
     ports:
       - "7002:7002"
     healthcheck:
@@ -28,3 +30,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
+
+volumes:
+  local_files:

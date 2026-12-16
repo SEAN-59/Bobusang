@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import type { Service } from "@/lib/versions";
+import { api, dateLabel, useApi, useSave } from "../_components/api";
+import { type FormEvent, useState } from "react";
 
 import {
   Button,
@@ -20,89 +22,86 @@ import {
 import styles from "../versions/versions.module.css";
 import localStyles from "./services.module.css";
 
-type ServiceRow = {
-  apiKey: string;
-  bundleId: string;
-  createdAt: string;
-  description: string;
-  serviceName: string;
-  status: "active" | "paused" | "ready";
-};
-
 const PAGE_SIZE = 6;
 const TABLE_COLUMN_COUNT = 6;
-
-const serviceRows: ServiceRow[] = Array.from({ length: 18 }, (_, index) => {
-  const names = ["Bobusang", "Bobusang Admin", "Bobusang Partner", "Bundleman", "Wondercart", "Market Link"];
-  const bundleBases = [
-    "com.bobusang.app",
-    "com.bobusang.admin",
-    "com.bobusang.partner",
-    "com.bundleman.app",
-    "com.wondercart.app",
-    "com.marketlink.app",
-  ];
-  const statusList: ServiceRow["status"][] = ["active", "active", "ready", "paused"];
-  const serviceName = names[index % names.length];
-  const sequence = String(index + 1).padStart(2, "0");
-  const keySuffix = bundleBases[index % bundleBases.length].replace(/[^a-z0-9]/g, "_");
-
-  return {
-    apiKey: `bbs_live_${sequence}_${keySuffix}`,
-    bundleId: `${bundleBases[index % bundleBases.length]}.${sequence}`,
-    createdAt: `2026. 05. ${String(20 - (index % 12)).padStart(2, "0")}`,
-    description: `${serviceName} 운영 설정을 관리하는 템플릿 항목입니다.`,
-    serviceName: `${serviceName} ${sequence}`,
-    status: statusList[index % statusList.length],
-  };
-});
-
-const serviceSuggestions = [
-  "Bobusang",
-  "Bobsang",
-  "Bobusang Admin",
-  "Bobusang Partner",
-  "Bundleman",
-  "Wondercart",
-] as const;
-
-const statusMeta: Record<ServiceRow["status"], { label: string }> = {
-  active: { label: "사용 중" },
-  paused: { label: "미사용" },
-  ready: { label: "미사용" },
-};
+function ServiceFields({ service }: { service?: Service }) {
+  return (
+    <div className={service ? localStyles.detailEditForm : localStyles.serviceFormMatrix}>
+      <label className="form-group">
+        <span className="form-label">
+          서비스명<span className={styles.required}>*</span>
+        </span>
+        <TextInput
+          required
+          name="name"
+          placeholder="예: Bobusang Admin"
+          maxLength={120}
+          defaultValue={service?.name}
+        />
+      </label>
+      <label className="form-group">
+        <span className="form-label">관리 URL</span>
+        <TextInput
+          type="url"
+          name="managementUrl"
+          placeholder="https://..."
+          defaultValue={service?.managementUrl ?? ""}
+        />
+      </label>
+      <label className="form-group">
+        <span className="form-label">Android 번들 ID</span>
+        <TextInput
+          name="androidBundleId"
+          placeholder="com.example.android"
+          defaultValue={service?.androidBundleId ?? ""}
+        />
+      </label>
+      <label className="form-group">
+        <span className="form-label">iOS 번들 ID</span>
+        <TextInput name="iosBundleId" placeholder="com.example.ios" defaultValue={service?.iosBundleId ?? ""} />
+      </label>
+      <label className={"form-group " + localStyles.memoField}>
+        <span className="form-label">{service ? "설명" : "메모"}</span>
+        <textarea
+          name="memo"
+          maxLength={4000}
+          rows={4}
+          className={"input " + localStyles.detailEditTextarea}
+          defaultValue={service?.memo}
+        />
+      </label>
+    </div>
+  );
+}
 
 export function ServicesClient() {
   const { showToast } = useToast();
-  const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [page, setPage] = useState(1);
-  const [searchKeyword, setSearchKeyword] = useState("");
-  const [selectedRow, setSelectedRow] = useState<ServiceRow | null>(null);
   const [windowStart, setWindowStart] = useState(1);
-
-  const filteredRows = useMemo(() => {
-    const keyword = searchKeyword.trim().toLowerCase();
-
-    if (!keyword) return serviceRows;
-
-    return serviceRows.filter((row) => {
-      const status = statusMeta[row.status].label;
-
-      return [
-        row.serviceName,
-        row.bundleId,
-        row.apiKey,
-        status,
-      ].some((value) => value.toLowerCase().includes(keyword));
-    });
-  }, [searchKeyword]);
-
-  const totalPages = Math.ceil(filteredRows.length / PAGE_SIZE);
-  const visibleRows = filteredRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const emptyRows = Math.max(PAGE_SIZE - visibleRows.length, 0);
-  const rowStart = filteredRows.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
-  const rowEnd = Math.min(page * PAGE_SIZE, filteredRows.length);
-
+  const [isRegisterOpen, setIsRegisterOpen] = useState(false);
+  const [selectedRow, setSelectedRow] = useState<Service | null>(null);
+  const [isDetailEditing, setIsDetailEditing] = useState(false);
+  const [searchKeyword, setSearchKeyword] = useState("");
+  const [input, setInput] = useState("");
+  const [searchKey, setSearchKey] = useState(0);
+  const { busy, run, error, clear } = useSave();
+  const {
+    data,
+    error: listError,
+    reload,
+    loading,
+  } = useApi<{ services: Service[]; totalCount: number }>(
+    "service/list?page=" + page + "&keyword=" + encodeURIComponent(searchKeyword),
+  );
+  const suggestions = useApi<{ services: Service[] }>(
+    input ? "service/list?keyword=" + encodeURIComponent(input) : null,
+  );
+  const visibleRows = data?.services ?? [];
+  const count = data?.totalCount ?? 0;
+  const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const emptyRows = Math.max(0, PAGE_SIZE - visibleRows.length);
+  const rowStart = count ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const rowEnd = Math.min(page * PAGE_SIZE, count);
   const resetPage = () => {
     setPage(1);
     setWindowStart(1);
@@ -113,6 +112,50 @@ export function ServicesClient() {
     setPage(nextWindowStart);
   };
 
+  function openServiceDetail(row: Service) {
+    clear();
+    setSelectedRow(row);
+    setIsDetailEditing(false);
+  }
+  function closeServiceDetail() {
+    setSelectedRow(null);
+    setIsDetailEditing(false);
+    clear();
+  }
+  function save(event: FormEvent<HTMLFormElement>, edit?: Service) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    void run(
+      async () => {
+        const androidBundleId = String(values.androidBundleId).trim() || null;
+        const iosBundleId = String(values.iosBundleId).trim() || null;
+        if (!androidBundleId && !iosBundleId) throw new Error("번들 ID를 하나 이상 입력해주세요.");
+        const { service } = await api<{ service: Service }>(
+          edit ? "service/" + edit.serviceId + "/edit" : "service/add",
+          edit ? "PATCH" : "POST",
+          { ...values, androidBundleId, iosBundleId, managementUrl: values.managementUrl || null },
+        );
+        if (edit) openServiceDetail(service);
+        else {
+          form.reset();
+          setIsRegisterOpen(false);
+        }
+        resetPage();
+        setInput("");
+        setSearchKey((k) => k + 1);
+        setSearchKeyword("");
+        reload();
+      },
+      edit ? "서비스 정보가 수정되었습니다." : "서비스가 등록되었습니다.",
+    );
+  }
+  function toggle(row: Service) {
+    void run(async () => {
+      await api("service/" + row.serviceId + "/status/edit", "PATCH", { isActive: !row.isActive });
+      reload();
+    }, "서비스 상태가 변경되었습니다.");
+  }
   const copyBundleId = async (bundleId: string) => {
     try {
       await copyText(bundleId);
@@ -139,7 +182,13 @@ export function ServicesClient() {
           <p>앱에서 사용할 서비스와 식별 정보를 관리합니다.</p>
         </div>
         <div className={styles.summaryActions}>
-          <Button aria-expanded={isRegisterOpen} onClick={() => setIsRegisterOpen(true)}>
+          <Button
+            aria-expanded={isRegisterOpen}
+            onClick={() => {
+              clear();
+              setIsRegisterOpen(true);
+            }}
+          >
             등록하기
           </Button>
         </div>
@@ -149,6 +198,8 @@ export function ServicesClient() {
         <Card className={styles.serviceCard} aria-label="서비스 조회">
           <div className={styles.serviceBody}>
             <SearchInputDemo
+              key={searchKey}
+              onInputValue={setInput}
               inputLabel="서비스 조회"
               onClear={() => {
                 setSearchKeyword("");
@@ -160,17 +211,15 @@ export function ServicesClient() {
               }}
               placeholder="서비스명을 입력"
               searchLabel="조회"
-              suggestions={[...serviceSuggestions]}
+              suggestions={(suggestions.data ?? data)?.services.map((s) => s.name)}
             />
           </div>
         </Card>
 
         <section
           aria-hidden={!isRegisterOpen}
-          className={[
-            styles.registerDisclosure,
-            isRegisterOpen ? styles.registerDisclosureOpen : "",
-          ].join(" ")}
+          inert={!isRegisterOpen}
+          className={[styles.registerDisclosure, isRegisterOpen ? styles.registerDisclosureOpen : ""].join(" ")}
         >
           <div className={styles.registerDisclosureInner}>
             <Card className={styles.formCard}>
@@ -186,34 +235,15 @@ export function ServicesClient() {
                 </button>
               </div>
 
-              <div className={styles.formStack}>
-                <div className={[styles.formMatrix, localStyles.serviceFormMatrix].join(" ")}>
-                  <label className={["form-group", styles.platformField].join(" ")}>
-                    <span className="form-label">서비스명<span className={styles.required}>*</span></span>
-                    <TextInput placeholder="예: Bobusang Admin" />
-                  </label>
-
-                  <label className={["form-group", styles.versionField].join(" ")}>
-                    <span className="form-label">번들 ID<span className={styles.required}>*</span></span>
-                    <TextInput placeholder="예: com.bobusang.admin" />
-                  </label>
-
-                  <label className={["form-group", localStyles.urlField].join(" ")}>
-                    <span className="form-label">관리 URL</span>
-                    <TextInput placeholder="https://..." type="url" />
-                  </label>
-
-                  <label className={["form-group", localStyles.memoField].join(" ")}>
-                    <span className="form-label">메모</span>
-                    <textarea className={["input", styles.updateTextarea].join(" ")} placeholder="서비스 운영에 필요한 메모를 입력하세요." rows={7} />
-                  </label>
-                </div>
+              <form className={styles.formStack} onSubmit={(e) => save(e)}>
+                <ServiceFields />
+                {error && !selectedRow && <p role="alert">{error}</p>}
                 <div className={localStyles.formActionRow}>
-                  <Button className={styles.saveButton}>
+                  <Button type="submit" disabled={busy} className={styles.saveButton}>
                     저장하기
                   </Button>
                 </div>
-              </div>
+              </form>
             </Card>
           </div>
         </section>
@@ -223,7 +253,7 @@ export function ServicesClient() {
             <div className={styles.sectionTitleRow}>
               <h2>서비스 목록</h2>
             </div>
-            <span className={styles.sectionCount}>총 {filteredRows.length}건</span>
+            <span className={styles.sectionCount}>총 {count}건</span>
           </div>
 
           <div className="table-wrap">
@@ -247,23 +277,37 @@ export function ServicesClient() {
                 </tr>
               </thead>
               <tbody>
+                {!count && (
+                  <tr>
+                    <td colSpan={6}>{listError ?? (loading ? "조회 중…" : "등록된 서비스가 없습니다.")}</td>
+                  </tr>
+                )}
                 {visibleRows.map((row) => {
-                  const isActive = row.status === "active";
+                  const isActive = row.isActive;
 
                   return (
-                    <tr key={row.bundleId}>
-                      <td><strong className={styles.versionText}>{row.serviceName}</strong></td>
+                    <tr key={row.serviceId}>
+                      <td>
+                        <strong className={styles.versionText}>{row.name}</strong>
+                      </td>
                       <td className={localStyles.bundleCell}>
-                        <Tooltip message={row.bundleId}>
-                          <button
-                            className={localStyles.bundleButton}
-                            onClick={() => copyBundleId(row.bundleId)}
-                            title="번들 ID 복사"
-                            type="button"
-                          >
-                            번들 ID
-                          </button>
-                        </Tooltip>
+                        {(["android", "ios"] as const).map((os) => {
+                          const bundle = os === "android" ? row.androidBundleId : row.iosBundleId;
+                          const label = os === "android" ? "Android" : "iOS";
+                          return bundle ? (
+                            <Tooltip key={os} message={bundle}>
+                              <button
+                                className={localStyles.bundleButton}
+                                type="button"
+                                aria-label={label + " 번들 ID 복사"}
+                                title={label + " 번들 ID 복사"}
+                                onClick={() => copyBundleId(bundle)}
+                              >
+                                <Icon name={os === "android" ? "symbolAndroid" : "symbolIOS"} size={20} />
+                              </button>
+                            </Tooltip>
+                          ) : null;
+                        })}
                       </td>
                       <td className={localStyles.statusCell}>
                         <label
@@ -271,12 +315,12 @@ export function ServicesClient() {
                           className="toggle"
                           title={isActive ? "사용 중" : "미사용"}
                         >
-                          <input defaultChecked={isActive} type="checkbox" />
+                          <input checked={isActive} disabled={busy} onChange={() => toggle(row)} type="checkbox" />
                           <span className="toggle-track" />
                         </label>
                       </td>
                       <td className={localStyles.keyCell}>
-                        <Tooltip message={row.apiKey}>
+                        <Tooltip message="API 키 복사">
                           <button
                             className={localStyles.keyButton}
                             onClick={() => copyApiKey(row.apiKey)}
@@ -287,11 +331,11 @@ export function ServicesClient() {
                           </button>
                         </Tooltip>
                       </td>
-                      <td>{row.createdAt}</td>
+                      <td>{dateLabel(row.createdAt)}</td>
                       <td>
                         <Button
-                          aria-label={`${row.serviceName} 상세 더보기`}
-                          onClick={() => setSelectedRow(row)}
+                          aria-label={`${row.name} 상세 더보기`}
+                          onClick={() => openServiceDetail(row)}
                           size="sm"
                           variant="secondary"
                         >
@@ -301,12 +345,8 @@ export function ServicesClient() {
                     </tr>
                   );
                 })}
-                {Array.from({ length: emptyRows }, (_, rowIndex) => (
-                  <tr
-                    aria-hidden="true"
-                    className={styles.tableEmptyRow}
-                    key={`empty-service-row-${rowIndex}`}
-                  >
+                {Array.from({ length: count ? emptyRows : 0 }, (_, rowIndex) => (
+                  <tr aria-hidden="true" className={styles.tableEmptyRow} key={`empty-service-row-${rowIndex}`}>
                     {Array.from({ length: TABLE_COLUMN_COUNT }, (_, cellIndex) => (
                       <td key={`empty-service-cell-${rowIndex}-${cellIndex}`}>&nbsp;</td>
                     ))}
@@ -317,7 +357,9 @@ export function ServicesClient() {
           </div>
 
           <div className={styles.tableFooter}>
-            <span>{rowStart}-{rowEnd} / {filteredRows.length}건</span>
+            <span>
+              {rowStart}-{rowEnd} / {count}건
+            </span>
             <Pagination
               current={page}
               onChange={setPage}
@@ -329,32 +371,53 @@ export function ServicesClient() {
         </Card>
       </section>
 
-      <Modal isOpen={selectedRow !== null} onClose={() => setSelectedRow(null)}>
-        <ModalHeader onClose={() => setSelectedRow(null)}>서비스 상세</ModalHeader>
+      <Modal isOpen={selectedRow !== null} onClose={closeServiceDetail}>
+        <ModalHeader onClose={closeServiceDetail}>{isDetailEditing ? "서비스 수정" : "서비스 상세"}</ModalHeader>
         <ModalBody>
-          {selectedRow ? (
+          {selectedRow && !isDetailEditing ? (
             <dl className={styles.detailList}>
               <div className={[styles.detailItem, styles.detailItemPrimary].join(" ")}>
                 <dt>설명</dt>
-                <dd className={styles.detailContent}>{selectedRow.description}</dd>
+                <dd className={styles.detailContent}>{selectedRow.memo || "-"}</dd>
               </div>
               <div className={styles.detailMetaGrid}>
                 <div className={styles.detailItem}>
-                  <dt>번들 ID</dt>
-                  <dd className={styles.detailValue}>{selectedRow.bundleId}</dd>
+                  <dt>관리 URL</dt>
+                  <dd className={styles.detailValue}>{selectedRow.managementUrl || "-"}</dd>
                 </div>
                 <div className={styles.detailItem}>
-                  <dt>등록일</dt>
-                  <dd className={styles.detailValue}>{selectedRow.createdAt}</dd>
+                  <dt>수정일</dt>
+                  <dd className={styles.detailValue}>{dateLabel(selectedRow.updatedAt)}</dd>
                 </div>
               </div>
             </dl>
           ) : null}
+          {selectedRow && isDetailEditing ? (
+            <form id="edit-service" onSubmit={(e) => save(e, selectedRow)}>
+              <ServiceFields service={selectedRow} />
+              {error && <p role="alert">{error}</p>}
+            </form>
+          ) : null}
         </ModalBody>
         <ModalFooter>
-          <Button onClick={() => setSelectedRow(null)} variant="secondary">
-            닫기
-          </Button>
+          <div className={localStyles.detailFooter}>
+            {isDetailEditing ? (
+              <Button onClick={() => setIsDetailEditing(false)} variant="secondary">
+                취소
+              </Button>
+            ) : (
+              <Button onClick={() => setIsDetailEditing(true)}>수정</Button>
+            )}
+            {isDetailEditing ? (
+              <Button type="submit" disabled={busy} form="edit-service">
+                수정하기
+              </Button>
+            ) : (
+              <Button onClick={closeServiceDetail} variant="secondary">
+                닫기
+              </Button>
+            )}
+          </div>
         </ModalFooter>
       </Modal>
     </section>
