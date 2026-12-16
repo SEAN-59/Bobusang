@@ -98,6 +98,8 @@ jobs:
           context: .
           file: ./Dockerfile
           push: true
+          build-args: |
+            NEXT_PUBLIC_BOBUSANG_VERSION=${{ steps.image.outputs.version }}
           tags: ${{ steps.image.outputs.tags }}
           labels: |
             org.opencontainers.image.title=Bobusang Core

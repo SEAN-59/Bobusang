@@ -1,5 +1,5 @@
-import project from "../../../package.json";
 import { z } from "zod";
+import { projectVersion } from "../project-version";
 import type { Service } from "../versions";
 import { db } from "./db";
 import { body, check, id, json, mode, offset, pagination, platform } from "./http";
@@ -141,7 +141,7 @@ export async function health() {
       dependencies: { database: ready ? "ok" : "error" },
       checkedAt: new Date(),
       app: "bobusang",
-      version: project.version,
+      version: projectVersion,
       environment: process.env.APP_ENV,
     },
     ready ? 200 : 503,
